@@ -1,0 +1,20 @@
+name: Verify WireDesk
+on:
+  push:
+    branches: [main]
+    paths: ['Sources/**', 'Package.swift', 'Tests/**', '.github/workflows/verify.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run simulated Android session tests
+        run: python3 -B -m unittest discover -s Tests -b
+      - name: Build SwiftUI and test ADB list parsing
+        run: swift test
