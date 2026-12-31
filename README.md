@@ -2,7 +2,7 @@
 
 用 Mac 管理自己的 Android 设备。打开一个窗口，选择要控制的手机，通过 USB 或同一可信网络启动 scrcpy。即使插着多台设备，也不用每次复制 ADB 序列号。
 
-**开发阶段 · macOS 13+ · Android**　[协作与设计报告](docs/collaboration.md) · [真机验收清单](docs/verification.md) · [构建记录](https://github.com/realLeoKnox/WireDesk/actions/workflows/verify.yml)
+**开发阶段 · macOS 13+ · Android**　[协作与设计报告](docs/collaboration.md) · [本地 MCP 路线图](docs/local-mcp.md) · [真机验收清单](docs/verification.md) · [构建记录](https://github.com/realLeoKnox/WireDesk/actions/workflows/verify.yml)
 
 WireDesk 起源于一台屏幕破损、电源键失灵的 Pixel 8 Pro。最初的目标很具体：手机重启后，坐在 Mac 前的人还有办法把它用起来吗？
 
@@ -13,6 +13,10 @@ WireDesk 起源于一台屏幕破损、电源键失灵的 Pixel 8 Pro。最初�
 | 命令行 | 指定连接方式、保持实体屏亮起、检查锁屏、打开交互菜单 | Python 3，见下文 |
 
 SwiftUI 负责设备列表和会话管理，画面显示在独立的 scrcpy 窗口中。Pixel 专用流程由随 Swift 包分发的 Python 助手执行。普通设备列表只提供投屏，不读取钥匙串。当前按连接列出设备，同一手机通过 USB 和 Wi-Fi 同时连接时会显示两行。
+
+## 后续计划
+
+[本地 MCP Server](docs/local-mcp.md) 将让 Mac 上的智能体读取已授权 Android 设备的控件树，按元素操作并核对结果。首个里程碑只读，默认不截图。当前版本尚未提供 MCP 服务。
 
 ## 在 Mac 上运行
 
