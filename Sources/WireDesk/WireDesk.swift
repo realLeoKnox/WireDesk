@@ -15,6 +15,7 @@ import Combine
     @AppStorage("keyboard") private var keyboard = true
     @AppStorage("mute") private var mute = false
     @AppStorage("compact") private var compact = false
+    @State private var diagnostics = false
     @State private var wifi = false
     @State private var log = false
     @State private var route = ""
@@ -29,7 +30,7 @@ import Combine
                             Image(systemName:"iphone.gen3").font(.title2)
                             VStack(alignment:.leading,spacing:4) {
                                 Text(d.name).lineLimit(1)
-                                Text(d.online ? d.routes.map(\.kind).joined(separator:" + ") : (d.primary.status == "offline" ? "离线" : "待授权"))
+                                Text(d.online ? d.routes.map(\.kind).joined(separator:" + ") : (d.primary.status == "unauthorized" ? "待授权" : d.primary.status))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -90,10 +91,12 @@ import Combine
                 if let scan = vm.lastScan {
                     Text(scan,style:.time).font(.caption).foregroundStyle(.secondary)
                 }
+                Button("USB 诊断") { diagnostics = true }
                 Button(action:vm.refresh) { Label("刷新",systemImage:"arrow.clockwise") }
                     .disabled(vm.busy).keyboardShortcut("r")
             }
         }
+        .sheet(isPresented:$diagnostics) { DiagnosticsSheet() }
         .sheet(isPresented:$wifi) { WirelessSheet(vm:vm) }
         .sheet(isPresented:$log) {
             VStack(alignment:.leading) {
@@ -146,7 +149,7 @@ import Combine
                     .disabled(!active && (!d.online || vm.running[Console.shortcut] != nil))
             }
             if !d.online {
-                Label(phone.status == "offline" ? "设备离线，请检查数据线或重新连接无线调试。" : "请在手机上确认 USB 调试授权。",systemImage:"exclamationmark.triangle")
+                Label(phone.guidance,systemImage:"exclamationmark.triangle")
             } else {
                 GroupBox {
                     VStack(spacing:14) {
@@ -204,6 +207,7 @@ import Combine
 @MainActor struct WirelessSheet: View {
     @ObservedObject var vm: Console
     @Environment(\.dismiss) private var dismiss
+    @State private var selection: Wireless.Service?
     @State private var address = ""
     @State private var scanning = false
     var body: some View {
@@ -214,33 +218,76 @@ import Combine
             HStack {
                 Text("局域网设备").font(.headline)
                 Spacer()
-                Button("重新查找") { Task { await scan() } }.disabled(scanning)
+                Button("重新查找") { Task { await scan() } }.disabled(scanning || vm.connecting)
             }
-            List(vm.services,id:\.self) { item in
-                Button { address = item } label: {
+            List(vm.services) { item in
+                Button { selection = item; address = item.address; vm.feedback = "" } label: {
                     HStack {
-                        Label(item,systemImage:"wifi")
+                        Label(item.label(vm.devices),systemImage:"wifi")
+                        Text(item.address).font(.caption.monospaced())
                         Spacer()
-                        if address == item { Image(systemName:"checkmark").foregroundStyle(.blue) }
+                        if selection == item { Image(systemName:"checkmark").foregroundStyle(.blue) }
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
-            }.frame(height:115).overlay {
+            }.disabled(vm.connecting || scanning).frame(height:140).overlay {
                 if vm.services.isEmpty { Text(scanning ? "查找中…" : "未发现服务，可手动输入").foregroundStyle(.secondary) }
             }
-            TextField("192.0.2.10:40000",text:$address).textFieldStyle(.roundedBorder)
+            TextField("192.0.2.10:40000",text:Binding(get:{ address },set:{ address = $0; selection = nil; vm.feedback = "" }))
+                .textFieldStyle(.roundedBorder).disabled(scanning || vm.connecting)
             if !vm.feedback.isEmpty { Text(vm.feedback).foregroundStyle(.secondary).textSelection(.enabled) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).disabled(vm.connecting)
                 Button(vm.connecting ? "连接中…" : "连接") {
-                    Task { if await vm.connect(address) { dismiss() } }
-                }.keyboardShortcut(.defaultAction).disabled(!Wireless.valid(address) || vm.connecting)
+                    Task {
+                        if await vm.connect(address,selection:selection) { dismiss() }
+                        else if let selection {
+                            self.selection = selection.refreshed(in:vm.services)
+                            address = self.selection?.address ?? ""
+                        }
+                    }
+                }.keyboardShortcut(.defaultAction).disabled(!Wireless.valid(address) || vm.connecting || scanning)
             }
         }.padding(24).frame(width:455).task { vm.feedback = ""; await scan() }
     }
     func scan() async {
         scanning = true
+        vm.feedback = ""
         await vm.discover()
+        if let selection {
+            self.selection = selection.refreshed(in:vm.services)
+            address = self.selection?.address ?? ""
+        }
         scanning = false
+    }
+}
+
+@MainActor struct DiagnosticsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var report = ""
+    @State private var busy = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("USB 诊断").font(.title2.bold())
+            Text("只读取本机 USB 和 ADB 列表，不重启服务。对比插拔目标手机前后的变化。")
+                .foregroundStyle(.secondary)
+            ScrollView {
+                Text(report).font(.system(.callout,design:.monospaced)).textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }.frame(height:225)
+            Text("USB 列表无变化时，换用确认支持数据的线和直连接口。USB 可见但 ADB 缺失时，检查手机的 USB 调试。显示 unauthorized 时解锁手机确认授权。")
+                .fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button("重新检测") { Task { await scan() } }.disabled(busy)
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width:540).task { await scan() }
+    }
+    func scan() async {
+        busy = true
+        report = await Task.detached { Tools.diagnostics() }.value
+        busy = false
     }
 }

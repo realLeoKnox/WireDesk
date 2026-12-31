@@ -12,8 +12,8 @@ enum Tools {
         p.standardInput = FileHandle.nullDevice
         return p
     }
-    static func execute(_ args: [String]) -> (Bool, String) {
-        let p = process(["adb"] + args)
+    static func execute(_ args: [String], program: String = "adb") -> (Bool, String) {
+        let p = process([program] + args)
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
@@ -27,6 +27,16 @@ enum Tools {
             let output = String(decoding:data, as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
             return (p.terminationStatus == 0, output)
         } catch { return (false, error.localizedDescription) }
+    }
+
+    static func diagnostics() -> String {
+        let usb = execute(["-p","IOUSB","-l","-w","0"],program:"/usr/sbin/ioreg")
+        let products = USBReport.products(usb.1)
+        let list = execute(["devices","-l"])
+        let version = execute(["version"])
+        let system = !usb.0 ? "无法读取 USB 列表" : (products.isEmpty ? "未取得设备名称" : products.joined(separator:" · "))
+        return ["1   macOS USB 产品名称", system, "", "2   ADB 连接", list.0 ? USBReport.summary(list.1) : list.1,
+                "", "3   本机 ADB", version.1].joined(separator: "\n")
     }
 
     static func scan() -> ([Device], String) {
@@ -49,7 +59,7 @@ enum Tools {
     @Published var busy = false
     @Published var failure = ""
     @Published var selected: String?
-    @Published var services = [String]()
+    @Published var services = [Wireless.Service]()
     @Published var connecting = false
     @Published var feedback = ""
     @Published var lastScan: Date?
@@ -79,16 +89,32 @@ enum Tools {
     func discover() async {
         services = []
         let result = await Task.detached { Tools.execute(["mdns","services"]) }.value
-        services = Wireless.services(result.1)
+        services = Wireless.entries(result.1)
         if !result.0 { feedback = result.1 }
     }
 
-    func connect(_ endpoint: String) async -> Bool {
+    func connect(_ endpoint: String, selection: Wireless.Service?) async -> Bool {
         guard !connecting, Wireless.valid(endpoint) else { return false }
         connecting = true
         feedback = ""
         defer { connecting = false }
-        let result = await Task.detached { Tools.execute(["connect",endpoint]) }.value
+        var target = endpoint
+        if let selection {
+            await discover()
+            guard let current = selection.refreshed(in:services) else {
+                feedback = "广播已消失或重复，请核对手机上的连接地址并重新选择。"
+                return false
+            }
+            target = current.address
+        }
+        let address = target
+        let result = await Task.detached { Tools.execute(["connect",address]) }.value
+        if result.1.localizedCaseInsensitiveContains("connection refused") {
+            await discover()
+            feedback = "连接被拒绝。已重新查找，请核对手机无线调试主页上的地址和端口。若相同，请在该手机上重开无线调试。"
+            note(feedback)
+            return false
+        }
         feedback = result.1.isEmpty ? "连接超时，请检查无线调试端口" : result.1
         note(feedback)
         refresh()

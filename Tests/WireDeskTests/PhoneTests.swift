@@ -45,3 +45,23 @@ final class RouteTests: XCTestCase {
         }
     }
 }
+
+final class DiscoveryTests: XCTestCase {
+    func testServiceChange() {
+        let old = Wireless.Service(instance:"adb-TEST123-abc",address:"192.0.2.1:4111")
+        let fresh = Wireless.entries("adb-TEST123-abc _adb-tls-connect._tcp. 192.0.2.1:4222")
+        XCTAssertEqual(old.hint,"TEST123")
+        XCTAssertEqual(old.refreshed(in:fresh)?.address,"192.0.2.1:4222")
+        XCTAssertNil(old.refreshed(in:fresh+[old]))
+        XCTAssertNil(old.refreshed(in:[Wireless.Service(instance:"other",address:old.address)]))
+    }
+    func testUSB() {
+        let raw = "FAKE1234 device usb:1 product:lineage_onclite model:Redmi_7 device:onclite transport_id:7"
+        XCTAssertTrue(USBReport.summary(raw).contains("Redmi 7 · USB"))
+        XCTAssertFalse(USBReport.summary(raw).contains("FAKE1234"))
+        XCTAssertEqual(USBReport.products("  | \"USB Product Name\" = \"Redmi 7\"\n\"USB Serial Number\" = \"secret\""),["Redmi 7"])
+        let phones = Phone.parse("ABC123 authorizing\nXYZ123 no permissions\nTEST9 recovery")
+        XCTAssertEqual(phones.count,3)
+        XCTAssertFalse(phones.contains { $0.online })
+    }
+}
