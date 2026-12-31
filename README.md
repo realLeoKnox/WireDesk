@@ -12,7 +12,7 @@ WireDesk 起源于一台屏幕破损、电源键失灵的 Pixel 8 Pro。最初�
 | Pixel 快捷入口 | 自动选择 USB 或已配对的无线调试，支持只投屏和单次解锁 | 先在本机绑定一台 Pixel 8 Pro |
 | 命令行 | 指定连接方式、保持实体屏亮起、检查锁屏、打开交互菜单 | Python 3，见下文 |
 
-SwiftUI 负责设备列表和会话管理，画面显示在独立的 scrcpy 窗口中。Pixel 专用流程由随 Swift 包分发的 Python 助手执行。普通设备列表只提供投屏，不读取钥匙串。当前按连接列出设备，同一手机通过 USB 和 Wi-Fi 同时连接时会显示两行。
+SwiftUI 负责设备列表和会话管理，画面显示在独立的 scrcpy 窗口中。Pixel 专用流程由随 Swift 包分发的 Python 助手执行。普通设备列表只提供投屏，不读取钥匙串。每 5 秒刷新设备列表。USB 和无线连接读到相同的有效序列号时合并显示，默认优先 USB，也可在投屏前手动选择。无法核实时分开显示。断线后需要重新启动投屏。
 
 ## 后续计划
 
@@ -20,20 +20,31 @@ SwiftUI 负责设备列表和会话管理，画面显示在独立的 scrcpy 窗�
 
 ## 在 Mac 上运行
 
-需要 Xcode 15 或更新版本、Swift 5.9+、Python 3 和 Homebrew。已安装的工具可跳过。
+### 直接使用应用
+
+从 [GitHub Actions](https://github.com/realLeoKnox/WireDesk/actions/workflows/verify.yml) 打开成功构建，登录 GitHub 后在 Artifacts 中下载与 Mac 架构相符的压缩包。解压至看到 WireDesk.app，拖入「应用程序」。构建产物使用临时签名，未经 Apple 公证。如系统阻止启动，建议在本机从源码构建。
+
+普通投屏只需要 Mac 已安装 ADB 和 scrcpy。Pixel 快捷入口另需 Python 3。可用 Homebrew 安装缺少的工具。
 
 ```sh
 brew install --cask android-platform-tools
 brew install scrcpy
-git clone https://github.com/realLeoKnox/WireDesk.git
-cd WireDesk
-adb devices -l
-swift run WireDesk
 ```
 
-首次连接时，在手机上启用 USB 调试并确认电脑授权。也可以用 Xcode 打开 `Package.swift`，选择 WireDesk 和 My Mac 后运行。在列表点击「刷新」和「投屏」即可试用，普通投屏无需绑定或保存 PIN。
+### 从源码构建
 
-无线调试需要先在手机开发者选项中配对。用 `adb pair` 时填配对页的地址与端口，用 `adb connect` 时填无线调试主页面的地址与端口。两者可能不同。用 `adb mdns services` 检查广播，最终连接状态以 `adb devices -l` 为准。
+需要 Xcode 15 或更新版本和 Swift 5.9+。
+
+```sh
+git clone https://github.com/realLeoKnox/WireDesk.git
+cd WireDesk
+bash Scripts/package.sh
+open .build/WireDesk.app
+```
+
+首次连接时，在手机上启用 USB 调试并确认电脑授权。也可以用 Xcode 打开 `Package.swift`，选择 WireDesk 和 My Mac 后运行。选择侧栏中的手机，点击「开始投屏」。可独立唤醒、休眠、返回或回到主页。普通投屏无需绑定或保存 PIN。右下角「活动记录」可查看进程错误。
+
+无线调试需要先在手机开发者选项中配对。用 `adb pair` 时填配对页的地址与端口，配对后在侧栏「无线连接」选择发现的 TLS 服务，或填写无线调试主页显示的 IPv4 地址与连接端口。两者可能不同。用 `adb mdns services` 检查广播，最终连接状态以 `adb devices -l` 为准。
 
 ## Pixel 8 Pro 快捷入口（实验性）
 
@@ -82,7 +93,7 @@ python3 -B -m unittest discover -s Tests -b
 swift test
 ```
 
-Python 测试模拟 ADB、焦点、钥匙串和按键发送。Swift 测试覆盖设备列表解析。两者都无法代替真机测试。首版没有签名安装包，尚未完成 SwiftUI 与完整自动解锁的真机验收。
+Python 测试模拟 ADB、焦点、钥匙串和按键发送。Swift 测试覆盖设备列表解析、连接合并、USB 优先与无线服务筛选。两者都无法代替真机测试。当前尚未完成 SwiftUI 与完整自动解锁的真机验收。
 
 | 路径 | 内容 |
 | --- | --- |
