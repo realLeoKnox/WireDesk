@@ -30,7 +30,7 @@ jobs:
           app=unpacked/WireDesk.app
           codesign --verify --strict "$app"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.1.0
-          lipo -verify_arch arm64 "$app/Contents/MacOS/WireDesk"
+          lipo "$app/Contents/MacOS/WireDesk" -verify_arch arm64
           test -s "$app/Contents/Resources/wiredesk.py"
           shasum -a 256 "$FILE" | tee SHA256SUMS.txt
       - name: Publish and check both assets
