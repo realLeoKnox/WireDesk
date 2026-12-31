@@ -12,58 +12,117 @@ enum Tools {
         p.standardInput = FileHandle.nullDevice
         return p
     }
-    static func devices() -> ([Phone], String) {
-        let p = process(["adb","devices","-l"])
+    static func execute(_ args: [String]) -> (Bool, String) {
+        let p = process(["adb"] + args)
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
         do {
             try p.run()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 6) {
+                if p.isRunning { p.terminate() }
+            }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            let text = String(decoding: data, as: UTF8.self)
-            if p.terminationStatus != 0 { return ([],text) }
-            return (Phone.parse(text), "")
-        } catch { return ([],error.localizedDescription) }
+            let output = String(decoding:data, as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+            return (p.terminationStatus == 0, output)
+        } catch { return (false, error.localizedDescription) }
+    }
+
+    static func scan() -> ([Device], String) {
+        let (ok, raw) = execute(["devices","-l"])
+        guard ok else { return ([],raw.isEmpty ? "ADB 未响应，请检查连接" : raw) }
+        let phones = Phone.parse(raw)
+        var ids = [String:String]()
+        for phone in phones where phone.online {
+            let (success, serial) = execute(["-s",phone.id,"shell","getprop","ro.serialno"])
+            if success { ids[phone.id] = serial }
+        }
+        return (Device.group(phones, identities:ids),"")
     }
 }
 
 @MainActor final class Console: ObservableObject {
-    @Published var devices: [Phone] = []
+    @Published var devices = [Device]()
     @Published var running: [String:Process] = [:]
     @Published var history = ["已就绪"]
     @Published var busy = false
+    @Published var failure = ""
+    @Published var selected: String?
+    @Published var services = [String]()
+    @Published var connecting = false
+    @Published var feedback = ""
+    @Published var lastScan: Date?
+    @Published var names = [String:String]()
+    static let shortcut = "pixel"
+    var current: Device? { devices.first { $0.id == selected } }
+
     func note(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        history = Array((history + [t]).suffix(20))
+        history = Array((history + [String(t.prefix(1600))]).suffix(40))
     }
     func refresh() {
         guard !busy else { return }
         busy = true
         Task {
-            let result = await Task.detached { Tools.devices() }.value
+            let result = await Task.detached { Tools.scan() }.value
+            if failure != result.1 { note(result.1) }
+            failure = result.1
             devices = result.0
+            if selected == nil { selected = devices.first?.id }
+            lastScan = Date()
             busy = false
-            note(result.1.isEmpty ? "检测到 \(devices.count) 条 ADB 连接" : result.1)
+        }
+    }
+
+    func discover() async {
+        services = []
+        let result = await Task.detached { Tools.execute(["mdns","services"]) }.value
+        services = Wireless.services(result.1)
+        if !result.0 { feedback = result.1 }
+    }
+
+    func connect(_ endpoint: String) async -> Bool {
+        guard !connecting, Wireless.valid(endpoint) else { return false }
+        connecting = true
+        feedback = ""
+        defer { connecting = false }
+        let result = await Task.detached { Tools.execute(["connect",endpoint]) }.value
+        feedback = result.1.isEmpty ? "连接超时，请检查无线调试端口" : result.1
+        note(feedback)
+        refresh()
+        return result.0 && (result.1.hasPrefix("connected to ") || result.1.hasPrefix("already connected to "))
+    }
+
+    func key(_ phone: Phone, _ code: String) {
+        Task {
+            let result = await Task.detached {
+                Tools.execute(["-s",phone.id,"shell","input","keyevent",code])
+            }.value
+            note(result.0 ? phone.name + " · 已发送 " + code : result.1)
         }
     }
     func pixel(_ off: Bool, mirror: Bool) {
-        guard let file = Bundle.module.url(forResource: "wiredesk", withExtension: "py") else {
+        guard let file = Bundle.main.url(forResource:"wiredesk",withExtension:"py") ?? Bundle.module.url(forResource: "wiredesk", withExtension: "py") else {
             note("未找到 Pixel 脚本资源")
             return
         }
         var args = ["python3","-u",file.path]
         if !off { args.append("--screen-on") }
         if mirror { args.append("--mirror") }
-        start("pixel", args)
+        start(Self.shortcut, args, "Pixel 快捷会话")
     }
-    func mirror(_ phone: Phone, off: Bool) {
-        var args = ["scrcpy","-s",phone.id,"-K","--stay-awake","--window-title="+phone.name]
+    func mirror(_ device: Device, via phone: Phone, off: Bool, keyboard: Bool, mute: Bool, compact: Bool) {
+        guard phone.online, device.routes.contains(phone) else { return }
+        var args = ["scrcpy","-s",phone.id,"--stay-awake","--window-title="+phone.name]
         if off { args.append("--turn-screen-off") }
-        start(phone.id,args)
+        if keyboard { args.append("-K") }
+        if mute { args.append("--no-audio") }
+        if compact { args += ["--max-size","1280"] }
+        start(device.id,args,phone.name+" · "+phone.kind)
     }
-    func start(_ id: String, _ args: [String]) {
+    func start(_ id: String, _ args: [String], _ label: String) {
         guard running[id] == nil else { note("会话已经存在"); return }
         let p = Tools.process(args)
         let pipe = Pipe()
@@ -79,11 +138,13 @@ enum Tools {
             let code = process.terminationStatus
             Task { @MainActor in
                 self?.running[id] = nil
+                self?.names[id] = nil
                 self?.note("会话结束 · \(code)")
             }
         }
         do {
             try p.run()
+            names[id] = label
             running[id] = p
             note("正在启动投屏…")
         } catch {

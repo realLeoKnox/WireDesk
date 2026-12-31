@@ -19,3 +19,29 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(Phone.parse("List of devices attached\n").isEmpty)
     }
 }
+
+final class RouteTests: XCTestCase {
+    let usb = Phone(id:"TEST1",name:"Phone",status:"device",usb:true)
+    let wifi = Phone(id:"host.local:4000",name:"Phone",status:"device",usb:false)
+    func testUSBPriority() {
+        let result = Device.group([wifi,usb],identities:[wifi.id:usb.id,usb.id:usb.id])
+        XCTAssertEqual(result.count,1)
+        XCTAssertEqual(result.first?.routes,[usb,wifi])
+    }
+    func testUnverifiedAndDifferentDevicesStaySeparate() {
+        for identity in ["unknown","TEST2",""] {
+            XCTAssertEqual(Device.group([usb,wifi],identities:[wifi.id:identity,usb.id:usb.id]).count,2)
+        }
+    }
+    func testServices() {
+        XCTAssertEqual(Wireless.services("""
+        adb-a _adb._tcp 192.0.2.1:5555
+        adb-a _adb-tls-pairing._tcp 192.0.2.1:3333
+        adb-a _adb-tls-connect._tcp 192.0.2.1:4000
+        """), ["192.0.2.1:4000"])
+        XCTAssertTrue(Wireless.valid("Android_TEST.local:1234"))
+        for bad in ["127.0.0.1:0","host:foo","192.0.2.2:65536","999.0.0.1:1000","-x"] {
+            XCTAssertFalse(Wireless.valid(bad))
+        }
+    }
+}

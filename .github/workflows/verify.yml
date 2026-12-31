@@ -2,7 +2,7 @@ name: Verify WireDesk
 on:
   push:
     branches: [main]
-    paths: ['Sources/**', 'Package.swift', 'Tests/**', '.github/workflows/verify.yml']
+    paths: ['Sources/**', 'Scripts/**', 'Package.swift', 'Tests/**', '.github/workflows/verify.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +18,10 @@ jobs:
         run: python3 -B -m unittest discover -s Tests -b
       - name: Build SwiftUI and test ADB list parsing
         run: swift test
+      - name: Package and verify application
+        run: bash Scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WireDesk-macOS-${{ runner.arch }}
+          path: .build/WireDesk-macOS.zip
+          if-no-files-found: error
