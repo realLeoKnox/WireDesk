@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.log
+*.keychain*
+*.xcarchive
+.wiredesk/
+device.local
+adbkey*
